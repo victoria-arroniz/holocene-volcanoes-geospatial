@@ -2,7 +2,7 @@
 title: "Geospatial Data Analytics & Statistical Modelling (R)"
 format: pdf
 editor: visual
-author: Victoria Arróniz Soriano 
+author: Victoria Arróniz
 ---
 
 # Part 1: Analysis
