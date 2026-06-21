@@ -1,0 +1,1243 @@
+---
+title: "Geospatial Data Analytics & Statistical Modelling (R)"
+format: pdf
+editor: visual
+author: Victoria Arróniz Soriano 
+---
+
+# Part 1: Analysis
+
+Volcanoes have long captured human curiosity. Their eruptions are powerful reminders that the Earth’s interior remains dynamically active, even when this activity is not immediately visible at the surface. Recent events have demonstrated this vividly. The 2021 eruption of Cumbre Vieja, on the island of La Palma (Canary Islands), exemplified the dramatic impact that volcanic processes can still exert on modern societies. Over more than two months, lava flows devastated towns and agricultural land, displacing thousands of residents and drawing global attention to the profound influence of geological forces.
+
+Public interest in volcanology has also been shaped by cultural works that highlight both the beauty and the risks associated with volcanic activity. A notable example is the documentary *Fire of Love*, which follows volcanologists Katia and Maurice Krafft in their lifelong pursuit of understanding eruptions. The film’s striking imagery and personal narrative illustrate the motivation behind scientific efforts to monitor and analyse volcanic phenomena.
+
+This project examines volcanoes with Holocene activity. The Holocene epoch, which began approximately 12.000 years ago at the end of the last major glaciation, includes both eruptions documented historically and those reconstructed through geological evidence. Studying volcanoes active in this period provides insight into global volcanic patterns that remain relevant today.
+
+The data used in this analysis come from the Global Volcanism Program of the Smithsonian Institution (<https://volcano.si.edu/>). This is one of the most comprehensive and authoritative sources on global volcanic activity. The dataset includes a wide range of variables, including volcano type, elevation, tectonic setting, geographic coordinates, and eruption characteristics.\
+In the following sections, we import and prepare the dataset, explore its main numerical and categorical variables, and examine the relationships between geological features and eruptive activity.
+
+The Smithsonian website provides two separate datasets: one for [Holocene](https://volcano.si.edu/volcanolist_holocene.cfm) volcanoes and one for [Late Pleistocene](https://volcano.si.edu/volcanolist_pleistocene.cfm) volcanoes. In this project, we focus exclusively on the Holocene dataset. The data are downloaded from the website in `.xls` format; however, for ease of use in R, the file was manually saved as a `.csv`.
+
+```{r read-holocene}
+
+holocene <- read.csv2(
+  "GVP_Volcano_List_Holocene.csv",
+  skip = 1,                 # Skip the first line: Global Volcanism Program - 
+  # Volcanoes of the World 5.3.3, Downloaded on 01 Dec 2025 at 04:59 PM.
+  header = TRUE,            # Second line as column names
+  row.names  = NULL,        # Do not treat any column as row names
+  stringsAsFactors = FALSE  # Text columns as character 
+)
+```
+
+After loading the dataset into R, we performed an initial inspection using the function `skim_without_charts()` from the `skimr` package. This provides a compact summary of the structure of the dataset.
+
+```{r skim}
+library(skimr)   # Load library
+skim_without_charts(holocene)
+```
+
+The dataset contains 1229 observations and 14 variables, of which 10 are categorical and 4 are numerical. According to the skim summary, there are no missing values (NA). We verified this manually with:
+
+```{r NAs}
+anyNA(holocene)
+```
+
+After confirming that there are no NA values, we also check for empty strings in the categorical variables. Empty entries do not register as NA but still represent missing information. Using map_int() from the purrr package, we quickly identify how many empty strings each variable contains:
+
+```{r empty}
+library(purrr) 
+empty_counts <- holocene |> 
+  map_int(~ sum(.x == ""))
+empty_counts
+```
+
+Although the dataset contains no NA values, the inspection performed with the `purrr` function `map_int()` reveals the presence of empty strings in several categorical variables: **Tectonic.Setting** contains 6 empty entries and **Dominant.Rock.Type** contains 28. In addition, **Primary.Volcano.Type** includes one empty value.
+
+Once the presence of empty strings and NA values has been examined, we proceed to study the variables included in the dataset.
+
+To begin, we list all variables:
+
+```{r names}
+names(holocene)
+```
+
+Among these, Volcano.Number, Latitude, Longitude, and Elevation..m. are numeric variables, while all remaining variables are categorical. However, a preliminary exploration reveals that Volcano.Number is merely an identifier and therefore has no analytical value for our study. This effectively leaves us with only three meaningful numerical variables: Latitude, Longitude, and Elevation (m).
+
+-   **Latitude** ranges from –78.50° to 85.61°, with a mean of 14.23° and a standard deviation of 32.26°, reflecting the global distribution of Holocene volcanoes.
+
+-   **Longitude** spans almost the entire globe, from –179.96° to 179.58°, with a mean of 14.75° and a high standard deviation of 114.56°.
+
+-   **Elevation** varies widely, from –5700 m for deep submarine volcanoes to 6879 m for some of the highest volcanic peaks. The mean elevation is 1681.94 m, with a large standard deviation of 1635.53 m, showing considerable variability in volcanic settings.
+
+    ```{r plot-elevation}
+    #| message: false
+    library(dplyr)
+    library(ggplot2)
+
+    number <- holocene |>
+      mutate(
+        Elevation.range = cut(
+          Elevation..m.,
+          breaks = c(
+            -Inf,-3000, -1500, -1000, -500, 0,
+            500, 1000, 1500, 3000, 5000, Inf),
+          labels = c("< -3000 m", "-3000 to -1500 m", "-1500 to -1000 m", 
+                     "-1000 to -500 m", "-500 to 0 m", "0 to 500 m", 
+                     "500 to 1000 m", "1000 to 1500 m","1500 to 3000 m", 
+                     "3000 to 5000 m", "> 5000 m")
+        )
+      ) |>
+      count(Elevation.range) |>
+      mutate(
+        n_plot = ifelse(
+          Elevation.range %in% c( "< -3000 m", "-3000 to -1500 m", 
+                                  "-1500 to -1000 m","-1000 to -500 m", 
+                                  "-500 to 0 m"), -n, n
+        )
+      )
+
+    ggplot(number, aes(x = Elevation.range, y = n_plot)) +
+      geom_col(fill = "plum") +
+      coord_flip() + 
+      geom_hline(yintercept = 0, colour = "black", linewidth = 0.6) +
+      labs(
+        title = "Distribution of volcano elevation",
+        x = "Elevation class",
+        y = "Number of volcanoes"
+      ) +
+      theme_minimal()
+    ```
+
+To further illustrate the variability in elevation, the plot shows the distribution of volcanoes across elevation classes. The distribution is clearly asymmetric, with most Holocene volcanoes located at positive elevations, particularly between 500 and 3000 m. A smaller but non-negligible proportion corresponds to submarine volcanoes with negative elevation values, highlighting the non-normal nature of the elevation distribution.
+
+Once the numerical variables have been examined, we now turn to the analysis of the categorical variables. According to the output of `skim_without_charts`, we observe the following:
+
+-   **Volcano.Name** contains 1217 unique names. Since the dataset includes 1229 volcanoes, some names appear more than once. These repeated entries will be examined later to understand the reason for duplication.
+-   **Country** includes 89 different countries, confirming that the dataset has a broad global coverage.
+-   **Volcanic.Region.Group** contains 19 distinct groups representing the major volcanic belts of the world. Later, we will explore how Holocene volcanoes are distributed across these groups.
+-   **Volcanic.Region** is a more detailed classification, with 116 distinct regions. We will investigate how these specific regions correspond to the broader region groups mentioned above.
+-   **Volcano.Landform** shows 7 different landform categories. We will examine which landforms are represented and their relative frequencies in the dataset.
+-   **Primary.Volcano.Type** contains 28 distinct types, although one entry is empty.
+-   **Activity.Evidence** includes 5 categories.
+-   **Last.Known.Eruption** contains 402 unique entries. Although stored as text, it represents chronological information; therefore, it will later be converted into a numeric format in order to study the temporal distribution of eruptions.
+-   **Tectonic.Setting** has 11 geological settings, with 6 missing entries.
+-   **Dominant.Rock.Type** includes 12 rock types, with some empty fields.
+
+As mentioned above, Volcano.Name contains 1217 unique values but the dataset includes 1229 volcanoes. We now examine these duplicated names in more detail.
+
+```{r clean-volcano-names-1}
+# Count how many times each volcano name appears
+name_counts <- holocene |>
+  count(Volcano.Name, sort = TRUE)    
+
+duplicated_names <- name_counts |>
+  filter(n > 1) |>                # Keep names appearing more than once
+  pull(Volcano.Name)              # Extract duplicated names
+
+holocene_different <- holocene |>
+  filter(Volcano.Name %in% duplicated_names) |> # Keep duplicated volcanoes
+  arrange(Volcano.Name, Country)       # Order by name and country
+
+# Display  table
+knitr::kable(
+  holocene_different[ , c(
+    "Volcano.Name", "Country",
+    "Last.Known.Eruption",
+    "Latitude", "Longitude"
+  )]
+)                                      
+```
+
+The table shows that the same name can refer to different volcanic centres, sometimes even within the same country. To distinguish them more clearly, we first combine the volcano name with the country and then check whether any duplicates remain.
+
+```{r clean-volcano-names-2}
+holocene <- holocene |>
+  mutate(
+    Volcano.Name = ifelse(
+      Volcano.Name %in% duplicated_names,   # Check duplicated volcano names
+      paste0(Volcano.Name, " (", Country, ")"), # Append (Country)
+      Volcano.Name              # Keep original name otherwise
+    )
+  )
+
+# Remaining name duplicates
+nrow(holocene)-n_distinct(holocene$Volcano.Name)
+```
+
+After this step, five volcanoes still shared the same name. These cases represent volcanoes located within the same country but at different coordinates. To fully disambiguate them, we appended their latitude and longitude to the name, ensuring that each volcano now has a unique identifier.
+
+```{r clean-volcano-names-3}
+
+# Count how many times each volcano name appears
+name_counts <- holocene |>
+  count(Volcano.Name, sort = TRUE)
+
+duplicated_names <- name_counts |>
+  filter(n > 1) |>                # Keep names appearing more than once
+  pull(Volcano.Name)              # Extract duplicated names
+
+holocene <- holocene |>
+  mutate(
+    Volcano.Name = ifelse(
+      Volcano.Name %in% duplicated_names,  # Check duplicated volcano names
+      # Append (Latitude, Longitude)
+      paste0(Volcano.Name, " (", Latitude, ", ", Longitude, ")"),
+      Volcano.Name               # Keep original name otherwise
+    )
+  )
+
+# Remaining name duplicates
+nrow(holocene)-n_distinct(holocene$Volcano.Name)
+```
+
+The final result confirms that **Volcano.Name** can safely be treated as a unique identifier. Since **Volcano.Number** originally served only as an identifier and is now redundant, it can be removed from the dataset. From this point on, the updated **Volcano.Name** will function as the unique identifier for each volcano in our analysis.
+
+```{r delete-volcanu-number}
+holocene <- holocene |>
+  select(-Volcano.Number)
+names(holocene)
+```
+
+We now turn to the variable **Country** to examine how volcanoes are distributed geographically. We begin by counting the number of volcanoes in each country and sorting the results in descending order. To visualise this distribution, we create a bar plot showing the number of Holocene volcanoes per country. This representation allows us to identify whether volcanic activity is concentrated in a small number of countries or more evenly distributed around the world.
+
+```{r hist-volcano-counts-per-country}
+library(ggplot2)
+
+volcanoes_by_country <- holocene |>
+  count(Country, sort = TRUE)       # Number of volcanoes per country
+
+ggplot(volcanoes_by_country, aes(x = n)) +
+  geom_histogram(  
+    bins = 16,          # Number of histogram bins
+    fill = "lightblue", # Bar fill colour
+    color = "white"     # Bar border colour
+  ) +
+  labs(
+    title = "Distribution of Volcano Counts per Country", # Title
+    x = "Number of Volcanoes",  # X label
+    y = "Number of Countries"   # Y label
+  ) +
+  theme_minimal()
+```
+
+The histogram shows that most countries host fewer than ten Holocene volcanoes, highlighting that volcanic activity is not uniformly distributed but instead geographically concentrated. Only a small group of countries forms a long right tail of the distribution. To explore this pattern more clearly, we focus on those countries with more than ten volcanoes.
+
+```{r hist-volcanoes-per-country}
+
+more_10 <- volcanoes_by_country|>
+  filter(n>10) # Keep countries with more than 10 volcanoes
+
+ggplot(more_10, aes(x = reorder(Country, n), y = n)) +
+  # Bar plot of volcano counts
+  geom_bar(stat = "identity", fill = "lightgreen") +
+  coord_flip() +                # Flip axes
+  labs(
+    title = "Number of Holocene Volcanoes per Country", # Title
+    x = "Country",              # X label
+    y = "Number of Volcanoes"   # Y label
+  ) +
+  theme_minimal()
+```
+
+The country with the largest number of Holocene volcanoes is the United States, with more than 160 recorded volcanoes. It is followed by Japan, Indonesia, and Russia, each of which also has an exceptionally high number of volcanoes, around 100 .
+
+**Volcanic.Region** contains 116 distinct volcanic regions, which are clustered into 19 broader **Volcanic.Region.Group** categories. We now explore the variable **Volcanic.Region.Group** to determine how many individual regions belong to each group.
+
+```{r hist-regions-per-region}
+
+# Count volcanic regions per group
+regions_per_group <- holocene |>
+  select(Volcanic.Region.Group, Volcanic.Region) |>
+  distinct() |>                     # Keep each region only once
+  count(Volcanic.Region.Group, sort = TRUE) |> # Count regions per group
+  mutate(
+    # Shorten labels
+    ShortName = sub(" Volcanic Regions$", "", Volcanic.Region.Group)
+  )
+
+# Barplot
+ggplot(regions_per_group, aes(x = reorder(ShortName, n), y = n)) +
+  # Bar plot of volcano counts
+  geom_bar(stat = "identity", fill = "coral") +
+  coord_flip() +                      # Flip axes
+  labs(
+    title = "Number of Volcanic Regions per Region Group", # Title
+    x = "Region Group",               # X label
+    y = "Number of Volcanic Regions"  # Y label
+  ) +
+  theme_minimal()
+
+```
+
+The North America group contains the largest number of volcanic regions (13), which is consistent with the fact that more than 160 Holocene volcanoes are located in this area. This reflects the presence of extensive volcanic belts along the western margin of the continent. Several Pacific-related groups, including Eastern Pacific, Western Pacific, and Northwestern Pacific, each contain between seven and eight regions. This pattern aligns with the intense volcanic activity associated with the Pacific Ring of Fire.
+
+We now analyse the variable **Volcano.Landform**, which contains seven different landform categories. We begin by identifying the categories present in the dataset and then compute the percentage that each category represents out of the total number of Holocene volcanoes.
+
+```{r landform-table}
+N <- nrow(holocene)
+landform_counts <- holocene |>
+  count(Volcano.Landform, sort = TRUE) |> # Count volcanoes by landform
+  mutate(
+    percentage = round(100 * n /N, 2)     # Percentage
+  )
+
+# Display table
+knitr::kable(
+  landform_counts,
+  col.names = c("Volcano Landform", "Count", "Percentage (%)"),
+  align = "lcc")
+```
+
+The **Volcano.Landform** variable includes seven different types of volcanic landforms, each representing a distinct way in which volcanoes appear on the Earth’s surface. Their distribution is far from even. Composite volcanoes clearly dominate the dataset, making up 60.46% of all entries. This is expected, as stratovolcanoes are very common in subduction zones, especially around the Pacific Ring of Fire.
+
+The second most frequent category is Cluster, with 19.20% of the volcanoes. These are areas where several vents or cones are grouped together rather than forming one main volcano. Shield volcanoes, which account for 9.36%, are typically broad, gently sloping volcanoes formed by fluid basaltic lava, like those found in Hawaii or the Galápagos.
+
+Some landforms are much less common. Calderas represent only 5.86%, usually formed after very large and explosive eruptions. The remaining categories: Minor, Minor (Basaltic), and Minor (Silicic), are small volcanic centres or vents and together make up 5% of the dataset.
+
+Photographs and descriptions of each landform type can be found in the [Smithsonian Volcano Image Collection \| Types and Features](https://volcano.si.edu/gallery/ImageCollection.cfm?subject=VolType).
+
+We also create a pie chartto visualize the proportion of each volcano landform.
+
+```{r landform-pieplot}
+ggplot(landform_counts, aes(x = "", y = n, fill = Volcano.Landform)) +
+  geom_bar(stat = "identity", width = 1, color = "white") +
+  coord_polar("y") +  # Convert bar chart to pie chart
+  labs(
+    title = "Distribution of Landforms",  # Title
+    fill = "Landform"                     # Legend title
+  ) +
+  theme_void()  # Removes axes
+```
+
+We now explore the variable **Activity.Evidence**, which contains five categories describing the type of evidence used to confirm Holocene volcanic activity.
+
+```{r activity-evidence-table}
+# Prepare counts
+activity_counts <- holocene |>
+  count(Activity.Evidence, sort=TRUE)|> # Count volcanoes by activity evidence
+  mutate(
+    percentage = round(100 * n /N, 2)   # Percentage
+  )
+
+# Display table
+knitr::kable(
+  activity_counts,
+  col.names = c("Activity Evidence", "Count", "Percentage (%)"),
+  align = "lcc")
+
+```
+
+The pie chart shows how the five *Activity Evidence* categories are distributed in the Holocene dataset. The largest portion corresponds to Eruption Observed (45%), indicating that a substantial number of Holocene volcanoes have been directly witnessed in eruption during recorded history. This is followed by Eruption Dated (23,9%), which represents volcanoes whose Holocene activity has been confirmed through geological or radiometric dating rather than by eye-witness accounts.
+
+Evidence Credible forms a smaller but important part of the dataset with 20,6%. These are volcanoes where the evidence of Holocene activity is considered reliable, although not necessarily based on direct observation. The categories Evidence Uncertain (7,3%) and Unrest / Holocene (3,2%) make up more than a 10% of the total. These reflect cases where the classification of Holocene activity is ambiguous or based on signs of unrest rather than confirmed eruptions.
+
+The variable **Last.Known.Eruption** contains 402 unique entries, but several of them are recorded as "Unknown". Since this field represents chronological information, we first calculate the percentage of volcanoes with an unknown last eruption date. We then remove these cases and convert the remaining values into numeric form to study the temporal distribution of known Holocene eruptions using a histogram.
+
+```{r unknown-last-known-eruption}
+unknown_count <- holocene |>
+  # Keep volcanoes with unknown eruption date
+  filter(Last.Known.Eruption == "Unknown") |> 
+  nrow()   # Count rows
+
+unknown_pct <- round(100 * unknown_count / N, 2)  # Percentage
+unknown_pct
+```
+
+Volcanoes with an unknown last eruption date represent 30.68% of the dataset, which is a substantial proportion. For this reason, we exclude these cases and focus the analysis on volcanoes with a known eruption year.
+
+```{r unknown-last-known-eruption-clean}
+holocene_data <- holocene |>
+  # Keep volcanoes with known eruption date
+  filter(Last.Known.Eruption != "Unknown")
+```
+
+Since it was not clear how the eruption dates were stored, we printed the first ten values of **Last.Known.Eruption** to inspect their structure:
+
+```{r 10-data-last-known-eruption}
+holocene_data$Last.Known.Eruption[1:10]
+```
+
+These entries show that the variable mixes dates expressed in BCE (Before Common Era) and CE (Common Era). Before converting the variable to numeric form, we therefore need to separate BCE from CE values and process them appropriately so that the final numeric timeline correctly reflects both positive (CE) and negative (BCE) years.
+
+```{r data-last-known-eruption}
+holocene_data <- holocene_data |>
+  mutate(
+    # TRUE if the string contains "BCE"
+    is_bce = grepl("BCE", Last.Known.Eruption),
+
+    # remove " BCE" or " CE" and keep year numeric
+    year_num = as.numeric(gsub(" (BCE|CE)", "", Last.Known.Eruption)),
+
+    # BCE to negative, CE to positive
+    Last.Known.Eruption.Numeric = ifelse(is_bce, -year_num, year_num)
+  )
+```
+
+To study how eruption activity is distributed over time, we group the last known eruption dates into centuries and plot the number of volcanoes per century using a line plot. This provides a clearer view of temporal trends than a raw list of dates
+
+```{r plot-lastKnownEruption}
+# Group eruptions by century
+eruption_by_century <- holocene_data |>
+  mutate(
+    # Assign century
+    Century = floor(Last.Known.Eruption.Numeric / 100) * 100 
+  ) |>
+  count(Century) |>  # Count eruptions per century
+  arrange(Century)   # Order chronologically
+
+ggplot(eruption_by_century, aes(x = Century, y = n)) +
+  geom_line() +   # Line for temporal trend
+  geom_point() +  # Points at each century
+  labs(
+    title = "Last Known Eruptions per Century",  # Title
+    x = "Century",                               # X label
+    y = "Number of Volcanoes"                    # Y label
+  ) +
+  theme_minimal()
+```
+
+As we can see, the majority of last known eruptions occur in the most recent centuries. This pattern is expected because written records, scientific monitoring, and geological dating techniques have become increasingly reliable in recent historical periods. In contrast, eruptions from earlier millennia are much less frequently recorded, either because the evidence is harder to detect or because many events predate human observation and detailed documentation.
+
+We now examine the variable **Tectonic.Setting**, which contains 11 distinct categories. These settings reflect the diversity of plate boundaries and volcanic environments represented in the Holocene dataset.
+
+```{r table-tectonic}
+# Prepare counts
+tectonic <- holocene |>
+  count(Tectonic.Setting, sort=TRUE)|>  # Count volcanoes per tectonic setting
+  mutate(
+    percentage = round(100 * n /N, 2)   # Percentage
+  )
+
+# Display table
+knitr::kable(
+  tectonic,
+  col.names = c("Tectonic Setting", "Count", "Percentage (%)"),
+  align = "lcc")
+```
+
+Before analyzing the distribution, it is helpful to clarify the terminology used in the *Tectonic.Setting* variable:
+
+-   Subduction zone : a region where two tectonic plates converge and one plate sinks beneath the other into the mantle. These zones often generate powerful volcanic arcs.
+
+-   Rift zone: an area where tectonic plates diverge or pull apart, allowing magma to rise and create volcanoes.
+
+-   Intraplate: volcanism that occurs away from plate boundaries.
+
+We will now create a barplor for each type of tectonic Setting.
+
+```{r pie-tectonic}
+holocene <- holocene |>
+  mutate(
+    Tectonic.Zone = "Empty",     # New category
+    # Match subduction settings
+    Tectonic.Zone = ifelse(grepl("^Subduction", Tectonic.Setting),
+                           "Subduction", Tectonic.Zone),
+    # Match intraplate settings
+    Tectonic.Zone = ifelse(grepl("^Intraplate", Tectonic.Setting),
+                           "Intraplate", Tectonic.Zone),
+    # Match rift-related settings
+    Tectonic.Zone = ifelse(grepl("^Rift", Tectonic.Setting),
+                    "Rift zone", Tectonic.Zone)
+  )
+
+tectonic_counts <- holocene|>
+  count(Tectonic.Zone, sort=TRUE) # Count volcanoes per tectonic zone
+
+
+ggplot(tectonic_counts, aes(x = "", y = n, fill = Tectonic.Zone)) +
+  # Convert bar chart to pie chart
+  geom_bar(stat = "identity", width = 1, color = "white") +
+  coord_polar("y") +
+  labs(
+    title = "Distribution of Tectonic zones",  # Title
+    fill = "Tectonic Zone"                     # Legend title
+  ) +
+  theme_void()  # Removes axes
+```
+
+The pie chart shows that most Holocene volcanoes occur in subduction zones, which make up the vast majority of the dataset and reflect the intense volcanic activity associated with convergent plate boundaries. Rift zones account for a smaller but still notable fraction, representing areas where tectonic plates diverge and magma ascends. Intraplate volcanoes form an even smaller share, though their proportion remains relatively close to that of rift-zone volcanoes. Only a few entries lack tectonic information, so missing data is minimal. Overall, the distribution highlights the dominant role of subduction processes in global volcanism.
+
+We now examine the final variable, **Dominant.Rock.Type**, which includes 12 distinct rock categories and provides insight into the petrological characteristics of Holocene volcanoes.
+
+```{r hist-dominant-rock}
+rock_counts <- holocene |>
+  count(Dominant.Rock.Type, sort = TRUE) # Volcanoes by rock type
+
+# Barplot
+ggplot(rock_counts, aes(x = reorder(Dominant.Rock.Type, n), y = n)) +
+  geom_bar(stat = "identity", fill = "lightpink") +
+  coord_flip() +      # Flip axes
+  labs(
+    title = "Distribution of Dominant Rock Types", # Title
+    x = "Rock Type",  # X label
+    y = "Count"       # Y label
+  ) +
+  theme_minimal()
+```
+
+The skim summary indicated 28 empty values, which are reflected in the histogram. The most common rock types are Andesite / Basaltic Andesite and Basalt / Picro-Basalt, showing that intermediate to mafic compositions dominate Holocene volcanism. The plot also highlights the presence of approximately 40 “No Data (checked)” entries, which represent cases where the dominant rock type could not be determined.
+
+Once all variables have been examined, we can explore how these categories relate to the geographic distribution of Holocene volcanoes. Since the dataset includes latitude and longitude as numerical variables, we can map the volcano locations to investigate whether certain groups, such as Dominant Rock Type, Tectonic Setting, or Volcano Landform, show spatial clustering.
+
+```{r volcan-dominant-rock-ggplon, fig.width=9, fig.height=6, fig.align="center", out.width="\\linewidth"}
+holocene_clean <- holocene |>
+  filter(
+    Dominant.Rock.Type != "", # Keep volcanoes with known rock type
+    Tectonic.Setting != ""   # Keep volcanoes with known tectonic setting
+  )
+
+ggplot(holocene_clean, aes(x = Longitude, # X positions
+                           y = Latitude,  # Y positions
+                           # Colour by dominant rock type
+                           color = Dominant.Rock.Type)) + 
+  geom_point(alpha = 0.7, size = 2) +
+  labs(
+    title = "Holocene Volcanoes by Dominant Rock Type", # Title
+    x = "Longitude",     # X lable
+    y = "Latitude",      # Y label
+    color = "Rock Type"  # Colour label 
+  ) +
+  theme_minimal()
+```
+
+The map shows that each rock type tends to appear in geographically coherent regions, which is expected because petrological characteristics are tied to tectonic environments.
+
+```{r volcan-tectoniczone-ggplot, fig.width=9, fig.height=6, fig.align="center", out.width="\\linewidth"}
+ggplot(holocene_clean, aes(x = Longitude, # X positions
+                           y = Latitude,  # Y positions
+                           # Colour by tectonic zone
+                           color = Tectonic.Zone)) +
+  geom_point(alpha = 0.7, size = 2) +
+  labs(
+    title = "Holocene Volcanoes by Tectonic Zone",
+    x = "Longitude",  # X label
+    y = "Latitude",   # Y label
+    color = "Tectonic Zone" # Colour label
+  ) +
+  theme_minimal()
+
+```
+
+The spatial patterns confirm that subduction-zone volcanoes dominate the margins of the Pacific, while rift-zone and intraplate volcanoes occur in narrower, more localized settings. This reinforces the validity of the simplified tectonic categories introduced earlier.
+
+```{r volcan-landform-ggplot, fig.width=9, fig.height=6, fig.align="center", out.width="\\linewidth"}
+ggplot(holocene_clean, aes(x = Longitude, # X positions
+                           y = Latitude,  # Y positions
+                           # Colour by volcano landform
+                           color = Volcano.Landform)) +
+  geom_point(alpha = 0.7, size = 2) +
+  labs(
+    title = "Holocene Volcanoes by Landform", # Title
+    x = "Longitude",   # X label
+    y = "Latitude",    # Y label
+    color = "Landform" # Colour label 
+  ) +
+  theme_minimal()
+```
+
+This map reveals that composite volcanoes dominate volcanic arcs, shield volcanoes cluster in intraplate settings such as hotspots, and minor landforms scatter across various environments.
+
+```{r volcan-elevation-ggplot, fig.width=9, fig.height=6, fig.align="center", out.width="\\linewidth"}
+ggplot(holocene_clean, aes(x = Longitude, # X positions
+                           y = Latitude,  # Y positions
+                           # Colour by elevation (meters)
+                           color = Elevation..m.)) +
+  geom_point(alpha = 0.7, size = 2) +
+  scale_color_gradientn(
+    colours = c("darkblue",     # Low elevation colour
+                "white",        # Mid elevation colou
+                "brown"),       # High elevation colou
+    values  = scales::rescale(  # Rescale values to [0,1] for gradient
+      c(
+        min(holocene_clean$Elevation..m.), # Minimum elevation
+        0,                                 # Midpoint at sea level
+        max(holocene_clean$Elevation..m.)  # Maximum elevation
+      )
+    )
+  ) +
+  labs(
+    title = "Holocene Volcanoes by Elevation", # Title
+    x = "Longitude",         # X label
+    y = "Latitude",          # Y label
+    color = "Elevation (m)"  # Colour label
+  ) +
+  theme_minimal()+
+  theme(
+    # Light blue background
+    panel.background = element_rect(fill = "lightblue", colour = NA),
+  )
+
+```
+
+This representation emphasises the contrast between submarine volcanoes (blue) and land volcanoes (brown), showing clear clustering of each elevation level.
+
+After plotting the different categories of Dominant Rock Type, Tectonic Setting, and Volcano Landform, clear spatial patterns become evident. Each map shows that specific rock types, tectonic configurations, and volcanic morphologies tend to cluster in particular geographic regions, which is consistent with global geological processes.
+
+Similarly, when representing volcanoes using elevation as a colour scale, with blue tones for submarine volcanoes (negative elevations), white near sea level, and brown for subaerial volcanoes, the spatial clustering of volcanoes by altitude becomes even more apparent. This reinforces the idea that volcanic characteristics are strongly linked to their geodynamic environment.
+
+However, although these visualisations help reveal global patterns, interpreting geographic coordinates directly from scatter-based world maps is not always straightforward, especially in areas with a high density of volcanoes. This highlights the usefulness of more specialised tools designed for structured spatial visualisation.
+
+# Part 2: R Package
+
+For the second part of the project, we use the `tmap` [package from CRAN](https://cran.r-project.org/web/packages/tmap/index.html), together with the `sf` package for handling spatial data. The goal is to demonstrate how these tools can be used to create clear and informative maps for the Holocene volcano dataset.
+
+The `tmap` (Thematic Maps) is designed for creating thematic maps, that is, maps in which the distribution of one or more variables is visualised over space. The package follows a layer-based grammar, similar to `ggplot2`, and allows the user to combine different spatial layers (such as a world map and point data) and control colours, symbols, facets, legends and map layout in a consistent way. It supports both static output (for PDF reports) and interactive maps, but in this project we will focus exclusively on static maps.
+
+The `sf` package (“Simple Features for R”) provides the underlying data structure used by `tmap`. `sf` implements the Simple Features standard for spatial vector data, representing geometries such as points, lines and polygons as native R objects with an associated coordinate reference system and attribute table. In practice, this means that our volcano dataset, which originally stores location as numeric longitude and latitude columns, can be converted into an `sf` object and then passed directly to `tmap` for mapping.
+
+Both packages are available on CRAN and can be installed with:
+
+```{r intall.packages}
+# install.packages("sf")
+# install.packages("tmap")
+```
+
+They are then loaded with:
+
+```{r libraries-tmap-sf}
+#| message: false
+#| warning: false
+
+library(sf)
+library(tmap)
+```
+
+When the `sf` package is loaded, R displays information about the external spatial libraries it uses (GDAL, GEOS and PROJ), which provide functionality for reading geographic data, performing geometric operations and managing map projections.
+
+After loading `tmap`, we activate the static plotting mode by calling `tmap_mode("plot")`. This is an important step because it ensures that all maps produced in this section are suitable for inclusion in a Quarto PDF report. The static mode disables tmap’s interactive “view”.
+
+```{r tmap(plot)}
+tmap_mode("plot")
+```
+
+Before mapping, the Holocene volcano dataset is converted into an sf object using `st_as_sf()`. This step transforms each volcano from a pair of longitude–latitude coordinates into a spatial point with an associated geometry. From this point onwards, the dataset can be directly used by tmap.
+
+```{r sf-table}
+holocene_sf <- st_as_sf(
+  holocene_clean,                 
+  coords = c("Longitude", "Latitude"),# Columns containing spatial coordinates
+  crs = 4326,                         # Coordinate reference system
+  remove = FALSE                      # Keep original long./lat. columns
+)
+```
+
+The world polygon layer provided with tmap is used as a background map to provide geographic context for all examples.
+
+```{r}
+data("World")         # World map as an sf polygon object
+```
+
+## Thematic mapping
+
+The first example demonstrates how to create a basic thematic map using tmap’s layered syntax. The objective is to visualise the global distribution of Holocene volcanoes according to their Dominant Rock Type.
+
+A background world map is drawn using `tm_shape()` and `tm_polygons()`, and the volcano locations are added as a point layer using `tm_dots()`, with colour mapped to the dominant rock type
+
+```{r dominant-rock-type, fig.width=9, fig.height=5, fig.align="center", out.width="\\linewidth"}
+#| message: false
+#| warning: false
+
+tm_shape(World) +       # World polygons as background
+  tm_polygons(
+    fill = "#FAFFFA",   # Colour for countries
+    col  = "grey"       # Grey borders for country
+  ) +
+  
+tm_layout(
+  bg.color = "aliceblue"    # Background for the map
+  ) +
+  
+tm_shape(holocene_sf) +     # Volcano point layer on top
+  tm_dots(
+    fill = "Dominant.Rock.Type", # Colour points by dominant rock type
+    size = 0.3,                 
+    fill_alpha = 0.8            
+  ) +
+  
+tm_title_out(
+  "Holocene Volcanoes by Dominant Rock Type" # Title placed outside frame
+) +
+  
+tm_crs(4326) # WGS84 projection
+
+```
+
+The resulting map shows the world in a neutral background tone, with volcanoes coloured by rock composition. Even in this simple representation, clear spatial patterns emerge. Basaltic and andesitic volcanoes dominate along major plate boundaries, particularly around the Pacific Ring of Fire, while more silica-rich compositions appear less frequently and tend to form more isolated clusters.
+
+This example illustrates how tmap can efficiently combine polygon and point layers into a clear and interpretable thematic map, serving as a foundation for more advanced mapping techniques.
+
+## Faceted mapping
+
+The second example focuses on faceted mapping, which allows multiple small maps to be displayed side by side for direct comparison. Here, we use `tm_facets()` to explore how volcano landforms vary across different tectonic settings.
+
+Each facet represents a distinct tectonic setting, while volcanoes within each panel are coloured by their landform type. This approach allows spatial patterns to be compared across geological environments while maintaining a common geographic reference.
+
+```{r volcan-landform, fig.width=9, fig.height=10, fig.align="center", out.width="\\linewidth"}
+#| message: false
+#| warning: false
+
+tm_shape(World) +             # World polygons as background
+  tm_polygons(
+    fill = "#FAFFFA",         # Colour for countries
+    col  = "grey"             # Grey borders for country 
+  ) +
+  
+tm_layout(
+  bg.color = "aliceblue"      # Background for the map
+  ) +
+  
+tm_shape(holocene_sf) +       # Volcano point layer on top
+  tm_dots(
+    fill = "Volcano.Landform", # Colour points by landform type
+    size = 0.3,                 
+    fill_alpha = 0.8                  
+  ) +
+  
+tm_facets(
+  by   = "Tectonic.Zone",     # Create one panel per tectonic setting
+  ncol = 1                    # Arrange panels in a single column
+) +
+
+tm_title_out(
+  "Volcano Landforms by Tectonic Setting" # Title placed outside frame
+) +
+  
+tm_crs(4326)  # WGS84 projection
+```
+
+The resulting figure consists of several world maps arranged vertically, each corresponding to a specific tectonic setting. Subduction zones show a high concentration of stratovolcanoes, while rift environments display a larger proportion of shield volcanoes and fissure vents. Intraplate settings appear more dispersed and less densely populated.
+
+By using faceting, tmap enables structured visual comparisons that would be difficult to interpret in a single overlaid map.
+
+### Carthographic elements
+
+The third example demonstrates how tmap supports cartographic refinement through the addition of elements such as gridlines, scale bars and north arrows. These features improve map readability and help contextualise spatial patterns, particularly in printed reports.
+
+In this example, Holocene volcanoes are coloured by elevation, and additional cartographic elements are added using `tm_graticules()`, `tm_scalebar()` and `tm_compass()`.
+
+```{r volcan-elevation-tmap, fig.width=9, fig.height=10, fig.align="center", out.width="\\linewidth"}
+#| message: false
+#| warning: false
+
+tm_shape(World) +         # World polygons as background
+  tm_polygons(
+    fill = "darkgreen",   # Colour for countries
+    col  = "grey90"       # Grey borders for country
+  ) +
+
+tm_shape(holocene_sf) +           # Volcano point layer on top
+tm_dots(
+  fill       = "Elevation..m.",   # Colour points by elevation (in metres)
+  size       = 0.3,               
+  fill_alpha = 0.7,                 
+  # Continuous colour scale   
+  fill.scale = tm_scale_continuous(  
+    values   = c("darkblue",      # Low elevation values
+                 "white",         # Mid elevation values
+                 "brown4"),       # High elevation values
+      midpoint = 0                # Midpoint of the colour scale
+    ),
+    
+  fill.legend = tm_legend(        # Customise legend 
+    orientation = "landscape",    # Display legend horizontally
+    position = tm_pos_out("center", "bottom"), # Place legend outside map
+    width = 60                    # Control legend width
+  )
+) +
+
+tm_title_out(
+  "Holocene Volcanoes by Elevation"    # Title placed outside frame
+) +
+
+tm_graticules(
+  lines = TRUE,            # Latitude–longitude gridlines
+  col   = "grey",          # Grey colour for gridlines
+  lwd   = 0.5              
+) +
+
+tm_layout(
+  bg.color = "lightblue"  # Background colour
+) +
+
+tm_compass(
+  type     = "4star",             # Four-point compass
+  position = c("left", "bottom")  # Position compass 
+) +
+
+tm_scalebar(
+  position = c("left", "bottom")  # Add scale bar below the compass
+) +
+
+tm_crs(4326)  # WGS84 projection
+```
+
+Latitude–longitude gridlines make it easier to estimate approximate coordinates, while the scale bar provides information about real-world distances. The north arrow adds orientation clarity, especially when global projections are used.
+
+This example highlights tmap’s ability not only to display spatial data, but also to produce publication-quality maps that follow cartographic conventions.
+
+## Choropleth mapping by country
+
+The fourth capability demonstrated in this section concerns spatial aggregation and choropleth mapping, combining spatial joins from the sf package with thematic polygon mapping in tmap.
+
+In this example, each Holocene volcano is first assigned to the country polygon in which it is geographically located using a spatial join (`st_join()`). This operation relies purely on spatial coordinates and polygon boundaries, rather than on country names stored in the original dataset. After the join, the number of volcanoes per country is calculated and then merged back into the world polygon dataset.
+
+```{r volcan-country-color-prev}
+#| message: false
+#| warning: false
+
+library(tidyr)              
+
+# Assign each volcano to the country polygon it falls in 
+holocene_joined <- st_join(
+  holocene_sf,    # Point sf object: volcano locations
+  World["name"]   # Polygon sf layer: keep only 'name' attribute (country)
+)                     
+
+# Count volcanoes per country (based on coordinates only)
+volcano_counts_coord <- holocene_joined |>
+  st_drop_geometry() |>             # Remove geometry 
+  # Keep only volcanoes that were matched to a country polygon (no NA)
+  filter(!is.na(name)) |>     
+  count(name, name = "n_volcanoes") # Count volcanoes per country
+
+
+World_volc <- World |>
+  left_join(
+    # Volcano counts by country
+    volcano_counts_coord, 
+    by = "name"                       
+  ) |>
+  mutate(
+    # Countries with no matched volcanoes (count = 0)
+    n_volcanoes = replace_na(n_volcanoes, 0) 
+  )
+```
+
+```{r volcan-country-color, fig.width=9, fig.height=10, fig.align="center", out.width="\\linewidth"}
+#| message: false
+#| warning: false
+
+tm <- tm_shape(World_volc) +  # Updated world polygons (now with n_volcanoes)
+  tm_polygons(
+    fill = "n_volcanoes",     # Colour countries by the volcano count variable
+
+    fill.scale = tm_scale_intervals(
+      style  = "fixed",       # Breaks provided (not automatic)
+      breaks = c(0, 1, 2, 3, 5, 8, 
+                 13, 21, 34, 55, 89, 144, Inf), # Class boundaries
+      values = "-magma"       # Palette
+    ),
+
+    fill.legend = tm_legend(
+      title = "Holocene volcanoes",   # Legend title
+      orientation = "landscape",      # Horizontal legend
+      position = tm_pos_out("center", "bottom") # Legend position
+    )
+  ) +
+
+  tm_crs("+proj=eck4") +      # Eckert projection for presentation
+  
+  tm_title("Number of Holocene Volcanoes by Country") + # Title
+
+  tm_layout(
+    earth_boundary = TRUE,         # Outer boundary of the world
+    frame          = FALSE,        # Remove the map frame 
+    bg.color       = "aliceblue"   # Background color
+  )
+
+tm                              
+```
+
+The resulting choropleth map reveals strong global contrasts in volcanic activity. A small number of countries, typically those located along major tectonic plate boundaries, contain a disproportionately large number of Holocene volcanoes, while the majority of countries host few or none. This country-level representation complements the earlier point-based maps by summarising volcanic activity at a broader, national scale, making large-scale geographic patterns easier to identify.
+
+When comparing this map with the earlier country-level volcano counts, an important discrepancy becomes apparent. For example, Portugal may appear with zero volcanoes on the map, even though the dataset indicates that Portugal hosts several Holocene volcanoes, particularly in the Azores and Madeira. This mismatch does not reflect a limitation of the tmap package itself. Rather, it arises from the choice of the country polygon layer used for the spatial join. The `World` dataset included with tmap is intended as a convenient, small-scale global map and may simplify country boundaries or omit certain overseas territories and small islands. As a result, volcanoes located in these regions are not assigned to a country polygon, and therefore are not included in the aggregated counts.
+
+To address this, we repeat the same workflow using the higher-resolution country polygons provided by the `rnaturalearth` package.
+
+```{r volcan-country-color-hd-prev}
+#| message: false
+#| warning: false
+
+library(rnaturalearth)                
+
+world_ne <- ne_countries(
+  scale = "medium",       # Resolution of the boundaries
+  returnclass = "sf"      # Return the result as an sf object
+)
+
+world_volc <- world_ne |>
+  left_join(
+    # Assign volcanoes to countries
+    st_join(holocene_sf, world_ne["name_long"]) |>
+      st_drop_geometry() |>                   # Remove geometry
+      filter(!is.na(name_long)) |>            # Keep matched volcanoes only
+      count(name_long, name = "n_volcanoes"), # Count volcanoes per country
+    by = "name_long"                          # Join using country name
+  ) |>
+  mutate(
+    n_volcanoes = replace_na(n_volcanoes, 0)  # Set missing counts to zero
+  )
+```
+
+```{r volcan-country-color-hd, fig.width=9, fig.height=10, fig.align="center", out.width="\\linewidth"}
+#| message: false
+#| warning: false
+
+tm_hd <- tm_shape(world_volc) +               # World polygons with counts
+  tm_polygons(
+    fill = "n_volcanoes",                     # Colour by volcano count
+
+    fill.scale = tm_scale_intervals(
+      style  = "fixed",                       # Use fixed class breaks
+      breaks = c(0, 1, 2, 3, 5, 8, 13, 21,
+                 34, 55, 89, 100, 144, Inf),  # Class boundaries
+      values = "-magma"                       # Palette
+    ),
+
+    fill.legend = tm_legend(
+      title       = "Holocene volcanoes",           # Legend title
+      orientation = "landscape",                    # Horizontal legend
+      position    = tm_pos_out("center", "bottom")  # Legend position
+    )
+  ) +
+
+  tm_crs("+proj=eck4") +    # Eckert projection
+  
+  tm_title("Number of Holocene Volcanoes by Country (rnaturalearth)") +
+  
+  tm_layout(
+    earth_boundary = TRUE,  # Outer boundary of the world
+    frame = FALSE,          # Remove the map frame 
+    bg.color = "aliceblue"  # Background color
+  )
+
+tm_hd  
+```
+
+Using the Natural Earth layer improves consistency between the choropleth map and the earlier country-level statistics, producing a more accurate and interpretable summary of volcanic activity for countries whose volcanoes are located on smaller islands or non-continental territories.
+
+# Part 3: Functions/Programming
+
+In this part of the project, we build a custom R function to study whether volcano elevation differs between tectonic environments. In the previous sections, we showed that Holocene volcanoes are not randomly distributed across the Earth. Instead, they are strongly associated with specific tectonic settings such as subduction zones, rift zones and intraplate regions.
+
+Elevation is a particularly interesting variable in this context. The dataset includes both submarine and terrestrial volcanoes, with elevation values ranging from strongly negative to very high positive values. As a result, the distribution of elevation is highly variable and clearly non normal, as shown in Part 1.
+
+To compare elevation between tectonic zones, we use a permutation test. We are going to use this method because it does not require assumptions about the underlying distribution of the data. A permutation test is based on the idea that, under the null hypothesis of no difference between tectonic zones, the assignment of volcanoes to tectonic categories is arbitrary. The test proceeds by first computing the observed difference in elevation between two tectonic zones. The tectonic labels are then randomly permuted many times, and the difference in elevation is recalculated for each permutation. This generates an empirical null distribution representing the range of differences expected by chance alone. The observed difference is then compared to this distribution to assess its statistical significance.
+
+The analysis is implemented as a reusable R function. The function returns an object belonging to a custom S3 class. We then define specific `print()`, `summary()` and `plot()` methods for this class. This allows the results to be displayed in a clear, structured and interpretable way, while also demonstrating object oriented programming in R.
+
+We begin by defining the function `tecto_perm_test()`, which implements the permutation test. The first steps inside the function focus on data preparation. We select the tectonic zone and elevation variables, rename them for internal use, and ensure that the tectonic zone is treated as a factor. We then separate the elevation values corresponding to each of the two tectonic zones, which allows us to compute the statistic of interest for each group.
+
+```{r permutation-test}
+
+tecto_perm_test <- function(data, zone,
+                            statistic = c("mean", "median"),
+                            alternative = c("two.sided", "greater", "less"),
+                            n_perm = 5000, sign_level = 0.05, seed = NULL) {
+  
+  # Set seed
+  if (!is.null(seed)) set.seed(seed)
+
+  # Elevation variable name (fixed for this project)
+  elevation <- "Elevation..m."
+
+  # Keep only the tectonic zone and elevation columns
+  df <- data[, c(zone, elevation)]
+
+  # Rename columns to simpler  names
+  names(df) <- c("zone", "elev")
+
+  # Convert tectonic zone to a factor
+  df$zone <- as.factor(df$zone)
+
+  # Extract the names of the two tectonic zones
+  lev <- levels(df$zone)
+
+  # Extract elevation values for each tectonic zone
+  x1 <- df$elev[df$zone == lev[1]]
+  x2 <- df$elev[df$zone == lev[2]]
+
+  # Define the statistic function
+  statistic <- match.arg(statistic)
+  alternative <- match.arg(alternative)
+  
+  stat_fun <- switch(
+    statistic,
+    mean   = function(v) mean(v),
+    median = function(v) median(v)
+  )
+
+  # Observed difference in elevation (zone 2 minus zone 1)
+  obs <- stat_fun(x2) - stat_fun(x1)
+
+  # Vector to store permutation statistics
+  perm_stats <- numeric(n_perm)
+
+  # Permutation loop
+  for (b in seq_len(n_perm)) {
+
+    # Randomly permute the zone labels
+    z <- sample(df$zone)
+
+    # Recompute the statistic using permuted labels
+    perm_stats[b] <- stat_fun(df$elev[z == lev[2]]) -
+                     stat_fun(df$elev[z == lev[1]])
+  }
+
+  # Compute the permutation p-value
+  p_value <- switch(
+  alternative,
+  two.sided = (sum(abs(perm_stats) >= abs(obs)) + 1) / (n_perm + 1),
+  greater   = (sum(perm_stats >= obs) + 1) / (n_perm + 1),
+  less      = (sum(perm_stats <= obs) + 1) / (n_perm + 1)
+)
+
+
+  # Compute a simple permutation-based confidence interval using quantiles
+  alpha <- sign_level
+  ci <- as.numeric(quantile(perm_stats, probs = c(alpha / 2, 1 - alpha / 2)))
+
+  # Store results in an S3 object
+  out <- list(
+    call        = match.call(),
+    zone_var    = zone,
+    elevation   = elevation,
+    levels      = lev,
+    n           = table(df$zone),
+    statistic   = statistic,
+    alternative = alternative,
+    n_perm      = n_perm,
+    observed    = obs,
+    p_value     = p_value,
+    sign_level  = sign_level,
+    conf_int    = ci,
+    perm_stats  = perm_stats
+  )
+
+  # Assign S3 class
+  class(out) <- "tecto_perm"
+
+  out
+}
+
+```
+
+Once the principal function is finished, we create the `print.tecto_perm()` function to provide a readable overview of the test results. It reports the two zones being compared, the chosen statistic, the observed difference in elevation, and the permutation p value.
+
+```{r print-perm-test}
+print.tecto_perm <- function(x, ...) {
+  cat("Permutation test for elevation by tectonic zone \n")
+  cat("Zones:", x$levels[2], "vs", x$levels[1], "\n")
+  cat("Statistic:", x$statistic, "| n_perm:", x$n_perm, "\n")
+  cat("Observed difference (", x$levels[2], "-", x$levels[1], "): ",
+      signif(x$observed, 4), "\n", sep = "")
+  
+  if (x$p_value == 1 / (x$n_perm + 1) ) {
+    cat("p-value: < ", signif(x$p_value, 4), "\n")
+  } else {
+    cat("p-value:", signif(x$p_value, 4), "\n")
+  }
+  
+  invisible(x)
+}
+
+```
+
+To complement the brief output produced by `print()`, we implement the `summary.tecto_perm()` method. This function constructs a richer summary object that includes additional information such as group sample sizes, the chosen significance level, a permutation-based interval, and descriptive statistics of the permutation null distribution. The summary output is designed to support a more detailed interpretation of the results.
+
+```{r summary-permutation}
+summary.tecto_perm <- function(object, ...) {
+
+  # Extract permutation statistics (null distribution)
+  ps <- object$perm_stats
+
+  # Build a richer summary object
+  out <- list(
+    call        = object$call,
+    zone_var    = object$zone_var,
+    elevation   = object$elevation,
+    levels      = object$levels,
+    n           = object$n,
+    statistic   = object$statistic,
+    alternative = object$alternative,
+    n_perm      = object$n_perm,
+    observed    = object$observed,
+    p_value     = object$p_value,
+    sign_level  = object$sign_level,
+    conf_int    = object$conf_int,
+
+    # Diagnostics of the permutation null distribution
+    null_descr  = c(
+      mean   = mean(ps),
+      sd     = sd(ps),
+      q025   = as.numeric(quantile(ps, 0.025)),
+      median = as.numeric(quantile(ps, 0.5)),
+      q975   = as.numeric(quantile(ps, 0.975))
+    )
+  )
+
+  class(out) <- "summary.tecto_perm"
+  out
+}
+
+```
+
+We then define a dedicated `print.summary.tecto_perm()` method to control how the summary object is displayed
+
+```{r print-summary-permutation}
+print.summary.tecto_perm <- function(x, ...) {
+
+  # Convert significance level to confidence level 
+  conf_level <- (1 - x$sign_level) * 100
+
+  cat("Summary: permutation test on volcano elevation\n\n")
+
+  cat("Call:\n")
+  print(x$call)
+
+  cat("\nGroups:\n")
+  cat(" -", x$levels[1], "n =", as.integer(x$n[x$levels[1]]), "\n")
+  cat(" -", x$levels[2], "n =", as.integer(x$n[x$levels[2]]), "\n\n")
+
+  cat("Effect (", x$levels[2], " - ", x$levels[1], ") using ",
+      x$statistic, ":\n", sep = "")
+  cat("Observed:", signif(x$observed, 6), "\n")
+  if (x$p_value == 1 / (x$n_perm + 1) ) {
+    cat("Permutation p-value <", signif(x$p_value, 4), "\n")
+  } else {
+    cat("Permutation p-value:", signif(x$p_value, 6), "\n")
+  }
+
+cat(
+  conf_level, "% interval from permutation distribution:\n",
+  "[", signif(x$conf_int[1], 6), ",", signif(x$conf_int[2], 6), "]\n"
+)
+
+  cat("Null distribution diagnostics:\n")
+  print(round(x$null_descr, 6))
+
+  invisible(x)
+}
+```
+
+Finally, we define the `plot.tecto_perm()` method to provide a graphical representation of the permutation test. This function displays the permutation null distribution of elevation differences and overlays the observed difference as a vertical reference line. The resulting plot offers an intuitive visual assessment of how extreme the observed effect is relative to what would be expected under the null hypothesis.
+
+```{r plot-permutation}
+plot.tecto_perm <- function(x,
+                            hist_col = "midnightblue",
+                            line_col = "red4",
+                            ...) {
+
+  # Ensure the x-axis includes both permuted values and the observed statistic
+  xlim <- range(c(x$perm_stats, x$observed))
+
+  # Plot the permutation null distribution
+  hist(
+    x$perm_stats,
+    breaks = 40,
+    col = hist_col,
+    xlim = xlim,
+    main = "Permutation null distribution\n(difference in elevation)",
+    xlab = paste0("Permuted ", x$levels[2], " - ", x$levels[1]),
+    border = "white"
+  )
+
+  # Add a vertical line for the observed statistic
+  abline(v = x$observed, col = line_col, lwd = 2)
+
+  # Add a legend indicating the observed value
+  legend(
+    "topright",
+    legend = paste("Observed =", signif(x$observed, 4)),
+    lwd = 2,
+    col = line_col,
+    bty = "n"
+  )
+
+  invisible(x)
+}
+
+```
+
+Once the permutation test functions were implemented, we applied them to the cleaned Holocene volcano dataset in order to compare volcano elevation across the main tectonic settings: subduction zones, rift zones, and intraplate regions. All comparisons were performed using the median elevation as the summary statistic and a two-sided permutation test with 5,000 permutations.
+
+```{r ej-perm-1, fig.width=9, fig.height=5, fig.align="center", out.width="\\linewidth"}
+# Subduction vs Rift zone
+df_sub_rif <- holocene_clean |> 
+  filter(Tectonic.Zone %in% c("Subduction", "Rift zone"))
+
+res_sub_rif <- tecto_perm_test(
+  data = df_sub_rif,
+  zone = "Tectonic.Zone",
+  statistic = "median",
+  alternative = "two.sided",
+  n_perm = 5000,
+  seed = 123
+)
+
+res_sub_rif
+summary(res_sub_rif)
+plot(res_sub_rif)
+
+```
+
+The first comparison contrasts volcanoes located in subduction zones with those in rift zones. The observed difference in median elevation (Subduction − Rift zone) is 527 m, indicating that volcanoes in subduction settings tend to be substantially higher than those in rift zones.
+
+The permutation null distribution is centred close to zero, as expected under the null hypothesis of no difference between tectonic settings. The observed statistic lies far in the extreme right tail of this distribution and is clearly separated from the bulk of the permuted values. None of the 5,000 permutations produced a difference as large as the observed one, resulting in a permutation p-value smaller than $2\cdot10^{-4}$.
+
+This provides very strong evidence against the null hypothesis and supports the conclusion that volcano elevation in subduction zones is significantly higher than in rift zones. The graphical representation reinforces this result, with the observed value lying well outside the permutation null distribution.
+
+```{r ej-perm-2, fig.width=9, fig.height=5, fig.align="center", out.width="\\linewidth"}
+# Rift Zone vs Intraplate
+df_rif_intra <- holocene_clean |> 
+  filter(Tectonic.Zone %in% c("Rift zone", "Intraplate"))
+
+res_rif_intra <- tecto_perm_test(
+  data = df_rif_intra,
+  zone = "Tectonic.Zone",
+  statistic = "median",
+  alternative = "two.sided",
+  n_perm = 5000,
+  seed = 123
+)
+
+res_rif_intra
+summary(res_rif_intra)
+plot(res_rif_intra, 
+     hist_col = "blue",
+      line_col = "red3")
+```
+
+The second comparison examines rift zone volcanoes versus intraplate volcanoes. In this case, the observed difference in median elevation (Rift zone − Intraplate) is −647 m, indicating that rift zone volcanoes tend to be much lower in elevation than intraplate volcanoes.
+
+As in the previous test, the permutation null distribution is approximately centred around zero. The observed statistic lies far in the left tail of the distribution, well beyond the range of values expected under random reassignment of tectonic labels. Again, none of the permuted differences are as extreme as the observed one, yielding a permutation p-value smaller than $2\cdot10^{-4}$.
+
+This result provides strong evidence of a significant elevation difference between rift zone and intraplate volcanoes, with intraplate volcanoes occurring at substantially higher elevations on average.
+
+```{r ej-perm-3, fig.width=9, fig.height=5, fig.align="center", out.width="\\linewidth"}
+# Subduction vs Intraplate
+df_sub_intra <- holocene_clean |> 
+  filter(Tectonic.Zone %in% c("Subduction", "Intraplate"))
+
+res_sub_intra <- tecto_perm_test(
+  data = df_sub_intra,
+  zone = "Tectonic.Zone",
+  statistic = "median",
+  alternative = "two.sided",
+  n_perm = 5000,
+  seed = 123
+)
+
+res_sub_intra
+summary(res_sub_intra)
+plot(res_sub_intra,
+     hist_col = "lightskyblue",
+     line_col = "red")
+```
+
+The final comparison contrasts subduction zone volcanoes with intraplate volcanoes. Here, the observed difference in median elevation (Subduction − Intraplate) is −120 m, a much smaller effect than in the previous two comparisons.
+
+In this case, the observed statistic falls well within the central region of the permutation null distribution. The permutation p-value is 0.38, indicating that differences of this magnitude occur frequently under random reassignment of tectonic labels. The permutation-based interval also includes zero, further supporting the absence of a statistically significant difference.
+
+Therefore, we do not find evidence of a meaningful difference in median elevation between subduction and intraplate volcanoes. Although both settings tend to host relatively high-elevation volcanoes compared to rift zones, their elevation distributions appear broadly similar.
